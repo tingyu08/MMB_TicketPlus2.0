@@ -34,9 +34,12 @@ browser.py    找瀏覽器執行檔、開購票頁、confirm 驗證、成功後�
    - 值可以加引號，引號內的 `#` 會原樣保留（網址錨點、密碼裡的 `#`）。
    - 沒加引號時，「空白 + `#`」之後算行內註解會被切掉；`abc#def` 這種緊貼的不算註解。
    - 數值與列表欄位留空等於沒設定，會退回程式的預設值。
-2. 從 `URL=/order/{eventHash}/{sessionHash}` 解析：
-   - `eventHash`
-   - `sessionHash`
+2. 解析 `URL`：
+   - 填 `/order/{eventHash}/{sessionHash}` 時直接使用原本的 event/session。
+   - 填 `/activity/{eventHash}` 時，每 0.3 秒讀取一次公開的 `sessions.json`；
+     尚未公開或只有 hidden 場次就持續等待，公開後自動組成完整 order URL。
+   - 一個 activity 同時有多個可見場次時，依 TicketPlus 的 `sortedIndex` 選第一筆，
+     並在 log 列出所有候選與實際選擇。
 3. 如果有設定 `DIRECT_ENQUEUE_AT`，先跟伺服器校時（見「開賣時間校時」）。
 4. 使用 TicketPlus login API 登入。
 5. 把登入資訊寫入瀏覽器 cookies / localStorage。
@@ -217,7 +220,8 @@ browser.py    找瀏覽器執行檔、開購票頁、confirm 驗證、成功後�
 ## 重要環境變數
 
 ```env
-URL=
+# activity 或 order URL 都可以
+URL=https://ticketplus.com.tw/activity/YOUR_EVENT_HASH
 ACCOUNT=
 PASSWORD=
 COUNTRY_CODE=886

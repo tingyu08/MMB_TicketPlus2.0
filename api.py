@@ -31,7 +31,9 @@ from config import (
     FATAL_EXCEPTIONS,
     LIVE_REQUEST_TIMEOUT_SECONDS,
     PASSWORD,
+    POLL_REPORT_INTERVAL_SECONDS,
     QUEUE_API_BASE,
+    SESSION_DISCOVERY_INTERVAL_SECONDS,
     STATIC_REQUEST_TIMEOUT_SECONDS,
     TERMINAL_ERROR_CODES,
     TICKETPLUS_ORIGIN,
@@ -40,6 +42,7 @@ from config import (
     TOKEN_REFRESH_MARGIN_SECONDS,
     TicketPlusTerminalError,
     USER_API_BASE,
+    parse_event_url,
 )
 
 
@@ -241,6 +244,97 @@ HTTP_SESSION = HttpSession()
 
 def get_json(url: str, timeout: float = STATIC_REQUEST_TIMEOUT_SECONDS) -> dict[str, Any]:
     return HTTP_SESSION.get_json(url, timeout)
+
+
+def _session_sort_key(session: dict[str, Any]) -> tuple[float, str]:
+    """官方 sortedIndex 優先；缺值或格式異常的場次排到最後。"""
+
+    try:
+        index = float(session.get("sortedIndex"))
+    except (TypeError, ValueError):
+        index = float("inf")
+    return index, str(session.get("sessionId") or "")
+
+
+async def resolve_event_route(url: str) -> EventRoute:
+    """把 activity URL 等待並解析成可供後續流程使用的 EventRoute。
+
+    若同時公開多個場次，依 TicketPlus 自己的 sortedIndex 選第一筆，並把全部
+    候選印出，避免自動選擇默默發生。
+    """
+
+    parsed = parse_event_url(url)
+    if parsed.session_hash:
+        return EventRoute(parsed.event_hash, parsed.session_hash)
+
+    sessions_url = f"{CONFIG_API_BASE}/getS3?path=event/{parsed.event_hash}/sessions.json"
+    print(f"[場次] 偵測到 activity URL，等待 TicketPlus 公開 sessionId：{sessions_url}")
+    last_report_at = 0.0
+
+    while True:
+        try:
+            data = await asyncio.to_thread(
+                get_json, sessions_url, STATIC_REQUEST_TIMEOUT_SECONDS
+            )
+            sessions = data.get("sessions") or []
+            if not isinstance(sessions, list):
+                raise RuntimeError(f"sessions.json 格式異常：{data}")
+            visible = sorted(
+                (
+                    session for session in sessions
+                    if isinstance(session, dict)
+                    and session.get("sessionId")
+                    and not session.get("hidden")
+                ),
+                key=_session_sort_key,
+            )
+        except FATAL_EXCEPTIONS:
+            raise
+        except Exception as exc:
+            visible = []
+            sessions = []
+            now = time.monotonic()
+            if now - last_report_at >= POLL_REPORT_INTERVAL_SECONDS:
+                print(f"[場次] 讀取場次失敗，會繼續重試：{type(exc).__name__}: {exc}")
+                last_report_at = now
+
+        if visible:
+            if len(visible) > 1:
+                print(f"[場次] 找到 {len(visible)} 個可見場次，依 sortedIndex 選第一筆：")
+                for session in visible:
+                    candidate_url = (
+                        f"{TICKETPLUS_ORIGIN}/order/{parsed.event_hash}/"
+                        f"{session['sessionId']}"
+                    )
+                    print(
+                        f"  - sortedIndex={session.get('sortedIndex')} "
+                        f"{session.get('name') or '(未命名)'}：{candidate_url}"
+                    )
+
+            chosen = visible[0]
+            route = EventRoute(parsed.event_hash, str(chosen["sessionId"]))
+            order_url = (
+                f"{TICKETPLUS_ORIGIN}/order/{route.event_hash}/{route.session_hash}"
+            )
+            print(
+                f"[場次] 已選擇：{chosen.get('name') or '(未命名)'} "
+                f"（sortedIndex={chosen.get('sortedIndex')}）"
+            )
+            print(f"[場次] 完整購票網址：{order_url}")
+            return route
+
+        now = time.monotonic()
+        if now - last_report_at >= POLL_REPORT_INTERVAL_SECONDS:
+            hidden_count = sum(
+                1 for session in sessions
+                if isinstance(session, dict) and session.get("hidden")
+            )
+            print(
+                f"[場次] sessionId 尚未公開（共 {len(sessions)} 筆，"
+                f"hidden {hidden_count} 筆），持續等待..."
+            )
+            last_report_at = now
+        await asyncio.sleep(SESSION_DISCOVERY_INTERVAL_SECONDS)
 
 async def load_static_event_data(
     route: EventRoute,

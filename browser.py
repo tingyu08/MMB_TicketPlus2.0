@@ -13,7 +13,6 @@ from config import (
     CONFIRM_PAGE_MIN_MARKER_HITS,
     EventRoute,
     TICKETPLUS_ORIGIN,
-    URL,
     WARM_UP_PAGE_IDLE_TIMEOUT_MS,
 )
 
@@ -27,14 +26,19 @@ def find_browser_executable() -> str | None:
     ]
     return next((path for path in candidates if Path(path).exists()), None)
 
-async def open_order_page_for_session(page: Page, idle_timeout_ms: int = WARM_UP_PAGE_IDLE_TIMEOUT_MS) -> None:
+async def open_order_page_for_session(
+    page: Page,
+    route: EventRoute,
+    idle_timeout_ms: int = WARM_UP_PAGE_IDLE_TIMEOUT_MS,
+) -> None:
     """開購票頁讓 TicketPlus 前端初始化瀏覽器 session。
 
     networkidle 只是「盡量等它安定」，等不到也不影響後續流程，所以逾時直接放行。
     預設用短逾時，因為這個函式也會在只有幾秒的熱身窗口裡被呼叫。
     """
+    order_url = f"{TICKETPLUS_ORIGIN}/order/{route.event_hash}/{route.session_hash}"
     print("[頁面] 開啟購票頁，初始化瀏覽器 session...")
-    await page.goto(URL, wait_until="domcontentloaded")
+    await page.goto(order_url, wait_until="domcontentloaded")
     try:
         await page.wait_for_load_state("networkidle", timeout=idle_timeout_ms)
     except Exception:
@@ -77,7 +81,7 @@ async def verify_current_reserved_order(page: Page, route: EventRoute, result: d
 
     print(f"[驗證] confirm 頁沒有有效訂單，目前頁面：{page.url}。回到購票頁繼續輪詢。")
     result["verifiedCurrentReservedOrder"] = False
-    await open_order_page_for_session(page)
+    await open_order_page_for_session(page, route)
     return False
 
 

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parent
@@ -160,6 +161,9 @@ SOLD_OUT_POLL_INTERVAL_SECONDS = 2.0
 # 一輪 queue/reserve 真的失敗後的間隔。這跟「沒票時的輪詢」是兩件事：
 # 失敗代表剛跟後端互動過，立刻重打沒有意義，留一點間隔比較安全。
 CYCLE_RETRY_INTERVAL_SECONDS = 0.3
+# activity URL 尚未公開場次時的固定輪詢間隔。這跟票數輪詢採同一節奏，
+# 不另外增加一個幾乎不會調整的環境變數。
+SESSION_DISCOVERY_INTERVAL_SECONDS = 0.3
 
 HEADLESS = env_bool("HEADLESS", True)
 DRY_RUN = env_bool("DRY_RUN", True)
@@ -248,6 +252,14 @@ class EventRoute:
     event_hash: str
     session_hash: str
 
+
+@dataclass(frozen=True)
+class EventUrl:
+    """從 .env URL 解析出的輸入；activity URL 可以暫時沒有 session hash。"""
+
+    event_hash: str
+    session_hash: str | None
+
 def require_config() -> None:
     # 先報載入階段累積下來的格式錯誤。一次講完，不要修一個才發現還有下一個。
     if _CONFIG_ERRORS:
@@ -256,6 +268,8 @@ def require_config() -> None:
     missing = [name for name, value in {"URL": URL, "ACCOUNT": ACCOUNT, "PASSWORD": PASSWORD}.items() if not value]
     if missing:
         raise ValueError(f".env 缺少必要設定：{', '.join(missing)}")
+    # activity URL 可以沒有 session hash，但 URL 結構仍要在啟動瀏覽器與登入前驗證。
+    parse_event_url(URL)
     if TICKET_COUNT < 1:
         raise ValueError("TICKET_COUNT 必須大於等於 1")
     if not GRAB_ALL_AREAS and not TARGET_PRICES:
@@ -271,12 +285,28 @@ def require_config() -> None:
             print(f"[警告] DIRECT_ENQUEUE_AT={DIRECT_ENQUEUE_AT} 已經過期，程式會立刻開始搶票。")
 
 
-def parse_event_route(url: str) -> EventRoute:
-    parts = url.rstrip("/").split("/")
+def parse_event_url(url: str) -> EventUrl:
+    """接受完整 order/seat URL，或只有 event hash 的 activity URL。"""
+
+    parts = [part for part in urlsplit(url).path.split("/") if part]
     for i, part in enumerate(parts):
-        if part in {"order", "activity", "seat"} and i + 2 < len(parts):
-            return EventRoute(event_hash=parts[i + 1], session_hash=parts[i + 2])
-    raise ValueError(f"無法從 URL 解析 event/session hash：{url}")
+        if part == "activity" and i + 1 < len(parts):
+            return EventUrl(event_hash=parts[i + 1], session_hash=None)
+        if part in {"order", "seat"} and i + 2 < len(parts):
+            return EventUrl(event_hash=parts[i + 1], session_hash=parts[i + 2])
+    raise ValueError(
+        "URL 必須是 /activity/{eventHash} 或 /order/{eventHash}/{sessionHash}："
+        f"{url}"
+    )
+
+
+def parse_event_route(url: str) -> EventRoute:
+    """解析已包含 session hash 的網址；保留給需要完整 route 的呼叫端。"""
+
+    parsed = parse_event_url(url)
+    if not parsed.session_hash:
+        raise ValueError(f"activity URL 尚未解析出 session hash：{url}")
+    return EventRoute(event_hash=parsed.event_hash, session_hash=parsed.session_hash)
 
 # 手寫時間常見的各種寫法都接受：月/日沒補零、用斜線、用空格分隔、
 # 秒省略、時區寫 +8:00 或 +0800 或 Z、整個時區省略（當成本機時區）。

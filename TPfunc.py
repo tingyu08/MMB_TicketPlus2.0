@@ -41,7 +41,6 @@ from config import (
     TICKET_COUNT,
     TicketPlusTerminalError,
     URL,
-    parse_event_route,
     require_config,
 )
 from api import (
@@ -50,6 +49,7 @@ from api import (
     ensure_token_fresh,
     load_static_event_data,
     login_with_api,
+    resolve_event_route,
     token_seconds_left,
 )
 from selection import choose_direct_candidate, wait_for_candidate
@@ -96,7 +96,12 @@ def summarize_result(result: dict[str, Any]) -> str:
     return "；".join(parts)
 
 
-async def refresh_token_if_needed(page: Page, context: BrowserContext, user_info: dict[str, Any]) -> None:
+async def refresh_token_if_needed(
+    page: Page,
+    context: BrowserContext,
+    user_info: dict[str, Any],
+    route: EventRoute,
+) -> None:
     """token 快到期就換新的，並收拾重新登入造成的副作用。
 
     兩個必須在這裡處理的細節：
@@ -117,7 +122,7 @@ async def refresh_token_if_needed(page: Page, context: BrowserContext, user_info
         print(f"[token] 續期失敗，沿用現有 token 繼續（剩 {left:.0f} 秒）：{exc}")
         return
     if refreshed:
-        await open_order_page_for_session(page, WARM_UP_PAGE_IDLE_TIMEOUT_MS)
+        await open_order_page_for_session(page, route, WARM_UP_PAGE_IDLE_TIMEOUT_MS)
 
 
 async def run_purchase_with_retry(
@@ -139,7 +144,7 @@ async def run_purchase_with_retry(
     # 開賣前最後幾秒一次做完：換新 token（登入可能是幾小時前做的，token 只活一小時）
     # + 預先握手連線。
     async def prepare_for_start() -> None:
-        await refresh_token_if_needed(page, context, user_info)
+        await refresh_token_if_needed(page, context, user_info, route)
         await warm_up_connections(page)
 
     # 開賣前重新校時：啟動時量的偏差在等待幾小時後可能已經不準。
@@ -157,7 +162,7 @@ async def run_purchase_with_retry(
                 first_start_waited = True
             else:
                 # 搶久了 token 也會過期，每輪開頭順手確認一次（沒到期就什麼都不做）。
-                await refresh_token_if_needed(page, context, user_info)
+                await refresh_token_if_needed(page, context, user_info, route)
 
             # 第一輪固定不刷新票數，直接用靜態票種進 queue。
             if cycle == 1:
@@ -233,8 +238,7 @@ async def run_purchase_with_retry(
 
 async def main() -> None:
     require_config()
-    route = parse_event_route(URL)
-    print(f"購票網址：{URL}")
+    print(f"輸入網址：{URL}")
     print(f"購票張數：{TICKET_COUNT}")
     print(f"選票模式：{'全區皆可' if GRAB_ALL_AREAS else f'指定票價 {TARGET_PRICES}'}")
     if DIRECT_PRODUCT_ID:
@@ -263,9 +267,10 @@ async def main() -> None:
 
         try:
             user_info = await login_with_api(page, context)
+            route = await resolve_event_route(URL)
             sessions, products, areas = await load_static_event_data(route)
             # 啟動時的第一次載入不趕時間，給長一點的 networkidle 上限。
-            await open_order_page_for_session(page, STARTUP_PAGE_IDLE_TIMEOUT_MS)
+            await open_order_page_for_session(page, route, STARTUP_PAGE_IDLE_TIMEOUT_MS)
             result = await run_purchase_with_retry(
                 page, context, user_info, route, sessions, products, areas
             )
