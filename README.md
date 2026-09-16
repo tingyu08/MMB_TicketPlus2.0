@@ -49,16 +49,18 @@ browser.py    找瀏覽器執行檔、開購票頁、confirm 驗證、成功後�
    - products
    - ticketAreas
 8. 等待 `DIRECT_ENQUEUE_AT`；到點前 5 秒先熱身連線（見「連線熱身」）。
-9. 第一輪固定不刷新票數，直接使用靜態票種呼叫 queue。
-   沒有指定 `DIRECT_PRODUCT_ID` 時會挑 `sortedIndex` 最小的那一筆。實測 79 場裡有
+9. `FIRST_ROUND_CHECK_LIVE=True`（預設）時，第一輪先刷新即時票數，依照優先票區與 fallback 規則選擇有票候選。
+   設成 `False` 才沿用靜態直搶，不先看庫存，直接使用靜態票種呼叫 queue。
+   靜態直搶未指定 `DIRECT_PRODUCT_ID` 時會挑 `sortedIndex` 最小的那一筆。實測 79 場裡有
    72 場（91%）這一筆剛好就是最貴的那一區——該場 `sortedIndex` 全部相同時必定成立；
    有差異時就不保證（最極端一場會挑到 300 元，而該場最高是 1850 元），這種場次要指定
    `DIRECT_PRODUCT_ID` 才能確定搶哪一區。
-10. 第一輪失敗後，後續輪次會持續刷新票數，不設等待秒數上限；直到找到候選票才進 queue：
+10. 後續輪次一律持續刷新票數，不設等待秒數上限；直到找到候選票才進 queue：
     - `DIRECT_PRODUCT_ID` 當下可售且數量足夠：優先選指定區域。
     - 指定區域當下不可售或數量不足：再依 `GRAB_ALL_AREAS`、`TARGET_PRICES`、`PRIORITY_PRICE` 選 fallback 候選。
 11. 使用同一個瀏覽器 session 呼叫 `queue/enqueue`。
 12. 如果 `queue/enqueue` 回 `137 Pending`，依照後端給的 `waitSecond` 等待後重試。
+    如果回 `121 TicketArea ... sold out`，本輪結束，下一輪重新刷新票數選其他有票區；不再視為帳號購買上限。
 13. 如果 `queue/enqueue` 回 `uuid`，再呼叫 `ticket/reserve`。
 14. 如果 `ticket/reserve` 回 `errCode=00`，判定正式搶票成功。
 15. 如果 `ticket/reserve` 沒有拿到回應（逾時中止或連線失敗），**不當成失敗**：請求可能已經
@@ -232,6 +234,7 @@ TICKET_COUNT=1
 
 ```env
 DIRECT_PRODUCT_ID=
+FIRST_ROUND_CHECK_LIVE=True
 GRAB_ALL_AREAS=True
 TARGET_PRICES=[5800]
 PRIORITY_PRICE=None

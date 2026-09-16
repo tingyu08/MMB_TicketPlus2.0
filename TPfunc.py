@@ -29,6 +29,7 @@ from config import (
     DIRECT_ENQUEUE_AT,
     DIRECT_PRODUCT_ID,
     DRY_RUN,
+    FIRST_ROUND_CHECK_LIVE,
     EventRoute,
     FATAL_EXCEPTIONS,
     STARTUP_PAGE_IDLE_TIMEOUT_MS,
@@ -164,8 +165,8 @@ async def run_purchase_with_retry(
                 # 搶久了 token 也會過期，每輪開頭順手確認一次（沒到期就什麼都不做）。
                 await refresh_token_if_needed(page, context, user_info, route)
 
-            # 第一輪固定不刷新票數，直接用靜態票種進 queue。
-            if cycle == 1:
+            # 可選擇第一輪先查即時票數；False 時保留原本的靜態直搶。
+            if cycle == 1 and not FIRST_ROUND_CHECK_LIVE:
                 try:
                     candidate = choose_direct_candidate(products, areas)
                     target_note = (
@@ -244,6 +245,7 @@ async def main() -> None:
     if DIRECT_PRODUCT_ID:
         print(f"輪詢優先 productId：{DIRECT_PRODUCT_ID}")
     print(f"測試模式：{DRY_RUN}")
+    print(f"第一輪先查即時票數：{FIRST_ROUND_CHECK_LIVE}")
     print(f"瀏覽器：固定 1 個，無頭模式={HEADLESS}")
 
     # 只有要等開賣時間才需要校時；沒設定時間就是立刻開跑，校時沒有意義還多打請求。

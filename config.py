@@ -172,6 +172,7 @@ KEEP_BROWSER_SECONDS = env_float("KEEP_BROWSER_SECONDS", "300")
 
 DIRECT_ENQUEUE_AT = os.getenv("DIRECT_ENQUEUE_AT", "").strip().strip('"')
 DIRECT_PRODUCT_ID = os.getenv("DIRECT_PRODUCT_ID", "").strip().strip('"')
+FIRST_ROUND_CHECK_LIVE = env_bool("FIRST_ROUND_CHECK_LIVE", True)
 DIRECT_CONSECUTIVE_SEATS = env_bool("DIRECT_CONSECUTIVE_SEATS", False)
 DIRECT_RETRY_INTERVAL_SECONDS = 0.15
 DIRECT_MAX_ATTEMPTS = env_int("DIRECT_MAX_ATTEMPTS", "10")
@@ -231,6 +232,7 @@ SAME_ERROR_WARN_EVERY = 10
 # 對應關係來自官方前端 errorHandler 的分支（chunk-3225fb1b）。
 #
 # 刻意不列入的碼：
+#   121 指定票區已售完 -> 本輪停止、下輪重新刷新票數選其他票區。
 #   113 該票區沒座位 / 116 沒座位或湊不出連號 -> 下一輪可能就有，要繼續搶。
 #   114 保留逾時 / 110 流量管控 -> 官方也是重新 init() 後繼續，屬於暫時性。
 #   999 -> 這其實是官方前端自己在 axios .catch() 裡塞的代碼，網路失敗也會變成 999，
@@ -240,7 +242,7 @@ _PURCHASE_LIMIT_REASON = "已達購買上限，這個帳號在這場已經不能
 TERMINAL_ERROR_CODES: dict[str, str] = {
     "101": "保留失敗；官方前端在這個碼會強制登出重登，代表登入狀態已經失效。請重新確認 .env 的 ACCOUNT / PASSWORD。",
     "103": "帳號狀態異常；官方前端在這個碼一樣會強制登出重登。請先用瀏覽器手動登入確認帳號正常。",
-    **{code: _PURCHASE_LIMIT_REASON for code in ("111", "112", "115", "121")},
+    **{code: _PURCHASE_LIMIT_REASON for code in ("111", "112", "115")},
 }
 
 
