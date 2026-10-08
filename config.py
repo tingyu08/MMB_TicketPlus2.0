@@ -156,6 +156,8 @@ PRIORITY_PRICE = _parse_priority_price()
 
 # 沒票時每秒會刷幾十次，逐次列印會把 log 洗掉，改成固定秒數回報一次進度。
 POLL_REPORT_INTERVAL_SECONDS = 2.0
+# 沒票時輪詢票數的重試間隔（秒）；設為 0 代表全速不等待。
+POLL_INTERVAL_SECONDS = env_float("POLL_INTERVAL_SECONDS", "0.1")
 # 整場沒有任何 onsale 票種時（賣完了）用這個間隔退避，不要空轉打 API。
 SOLD_OUT_POLL_INTERVAL_SECONDS = 2.0
 # 一輪 queue/reserve 真的失敗後的間隔。這跟「沒票時的輪詢」是兩件事：

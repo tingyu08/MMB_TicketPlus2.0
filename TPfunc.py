@@ -37,6 +37,7 @@ from config import (
     GRAB_ALL_AREAS,
     HEADLESS,
     KEEP_BROWSER_SECONDS,
+    POLL_INTERVAL_SECONDS,
     SAME_ERROR_WARN_EVERY,
     TARGET_PRICES,
     TICKET_COUNT,
@@ -246,6 +247,7 @@ async def main() -> None:
         print(f"輪詢優先 productId：{DIRECT_PRODUCT_ID}")
     print(f"測試模式：{DRY_RUN}")
     print(f"第一輪先查即時票數：{FIRST_ROUND_CHECK_LIVE}")
+    print(f"票數輪詢間隔：{POLL_INTERVAL_SECONDS} 秒")
     print(f"瀏覽器：固定 1 個，無頭模式={HEADLESS}")
 
     # 只有要等開賣時間才需要校時；沒設定時間就是立刻開跑，校時沒有意義還多打請求。

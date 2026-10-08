@@ -13,6 +13,7 @@ from config import (
     DRY_RUN,
     DRY_RUN_ALLOW_UNAVAILABLE,
     GRAB_ALL_AREAS,
+    POLL_INTERVAL_SECONDS,
     POLL_REPORT_INTERVAL_SECONDS,
     SOLD_OUT_POLL_INTERVAL_SECONDS,
     PRIORITY_PRICE,
@@ -238,7 +239,8 @@ async def wait_for_candidate(
     products: list[dict[str, Any]],
     areas: list[dict[str, Any]],
 ) -> TicketCandidate:
-    print("[3/5] 開始輪詢票數（沒票就立刻重打，不額外等待）...")
+    wait_msg = f"每 {POLL_INTERVAL_SECONDS:g} 秒重試" if POLL_INTERVAL_SECONDS > 0 else "沒票就立刻重打，不額外等待"
+    print(f"[3/5] 開始輪詢票數（{wait_msg}）...")
     started_at = time.monotonic()
     # 倒推一個間隔，讓第一次沒票就立刻回報，不用先安靜兩秒。
     last_report_at = started_at - POLL_REPORT_INTERVAL_SECONDS
@@ -300,5 +302,8 @@ async def wait_for_candidate(
             )
             return dry_run_candidate
 
-        # 沒票就立刻重打，這裡只是把控制權讓回 event loop，不是節流。
-        await asyncio.sleep(0)
+        # 沒票時等待指定間隔再重試；若設為 0 則讓出控制權立刻重打。
+        if POLL_INTERVAL_SECONDS > 0:
+            await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        else:
+            await asyncio.sleep(0)
